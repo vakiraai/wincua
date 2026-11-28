@@ -33,6 +33,20 @@ class ChatRunResult:
 MCP_TOOL_NAMES = frozenset({"list_windows", "launch", "observe", "act", "ask_human"})
 
 
+def _error_fingerprint(name: str | None, args: dict[str, Any] | None, body: str) -> str:
+    code = ""
+    try:
+        data = json.loads(body)
+        err = data.get("error") if isinstance(data, dict) else None
+        if isinstance(err, dict):
+            code = str(err.get("code") or "")
+    except json.JSONDecodeError:
+        pass
+    args = args or {}
+    key_args = {k: args[k] for k in sorted(args) if k in {"app", "url", "action", "element_id", "keys", "text"}}
+    return f"{name}|{code}|{json.dumps(key_args, sort_keys=True)}"
+
+
 class McpChatRunner:
     def __init__(
         self,
@@ -40,12 +54,16 @@ class McpChatRunner:
         provider: McpChatProvider,
         mcp: ClientSession,
         max_steps: int = 24,
+        max_same_failure: int = 3,
     ) -> None:
         self.provider = provider
         self.mcp = mcp
         self.max_steps = max_steps
+        self.max_same_failure = max_same_failure
         self._history: list[dict[str, Any]] = []
         self._observation: McpObservation = McpObservation(app={"hint": "Call list_windows or launch to begin."})
+        self._fail_fp: str | None = None
+        self._fail_count = 0
 
     @property
     def history(self) -> list[dict[str, Any]]:
@@ -64,22 +82,22 @@ class McpChatRunner:
                 return ChatRunResult(ok=False, messages=out, error=err, steps=steps)
             if plan.text and not plan.steps:
                 out.append(ChatMessage("assistant", plan.text.strip()))
-                self._history.append({"kind": "assistant", "text": plan.text})
+                self._history.append({"kind": "model_text", "turn": steps, "text": plan.text})
                 return ChatRunResult(ok=True, messages=out, steps=steps)
             if not plan.steps:
                 out.append(ChatMessage("assistant", "No tool calls; stopped.", {"kind": "error"}))
                 return ChatRunResult(ok=False, messages=out, error=plan.error or "empty plan", steps=steps)
 
             for step in plan.steps:
-                done = await self._handle_step(step, out)
+                done = await self._handle_step(step, out, turn=steps)
                 if done is not None:
                     return ChatRunResult(ok=done, messages=out, task_message=step.message, steps=steps)
             if plan.text:
-                self._history.append({"kind": "assistant", "text": plan.text})
+                self._history.append({"kind": "model_text", "turn": steps, "text": plan.text})
         out.append(ChatMessage("assistant", f"Stopped after {self.max_steps} tool rounds.", {"kind": "limit"}))
         return ChatRunResult(ok=False, messages=out, error="max_steps", steps=steps)
 
-    async def _handle_step(self, step: PlanStep, out: list[ChatMessage]) -> bool | None:
+    async def _handle_step(self, step: PlanStep, out: list[ChatMessage], *, turn: int) -> bool | None:
         if step.kind == "done" or step.name == "task_complete":
             msg = step.message or (step.args or {}).get("message") or "done"
             out.append(ChatMessage("assistant", msg, {"kind": "done"}))
@@ -91,28 +109,52 @@ class McpChatRunner:
         if step.name == "chat_reply":
             msg = (step.args or {}).get("message") or ""
             out.append(ChatMessage("assistant", msg))
-            self._history.append({"kind": "assistant", "text": msg})
+            self._history.append({"kind": "model_text", "turn": turn, "text": msg})
             return None
         if step.name in MCP_TOOL_NAMES:
-            ok, body = await call_mcp_tool(self.mcp, step.name, dict(step.args or {}))
+            args = dict(step.args or {})
+            # Models often omit .exe; MCP allow-list historically required the basename with .exe.
+            if step.name == "launch" and isinstance(args.get("app"), str):
+                app = args["app"].strip()
+                if app and not app.lower().endswith((".exe", ".bat", ".cmd")) and ":" not in app:
+                    if app.lower() not in {"calculator", "calc", "edge", "chrome", "msedge"}:
+                        args["app"] = f"{app}.exe"
+            ok, body = await call_mcp_tool(self.mcp, step.name, args)
             out.append(
                 ChatMessage(
                     "tool",
                     body[:8000],
-                    {"tool": step.name, "ok": ok, "args": step.args},
+                    {"tool": step.name, "ok": ok, "args": args},
                 )
             )
             self._history.append(
                 {
                     "kind": "tool",
-                    "turn": len(self._history),
+                    "turn": turn,
                     "name": step.name,
-                    "args": step.args,
+                    "args": args,
                     "result": {"ok": ok, "message": body[:4000]},
                 }
             )
             if step.name == "observe":
                 self._observation = observation_from_mcp_text(body)
+            if not ok:
+                fp = _error_fingerprint(step.name, args, body)
+                if fp == self._fail_fp:
+                    self._fail_count += 1
+                else:
+                    self._fail_fp = fp
+                    self._fail_count = 1
+                if self._fail_count >= self.max_same_failure:
+                    msg = (
+                        f"Stopped after {self._fail_count} identical failures "
+                        f"({step.name}). Last result:\n{body[:1500]}"
+                    )
+                    out.append(ChatMessage("assistant", msg, {"kind": "error"}))
+                    return False
+            else:
+                self._fail_fp = None
+                self._fail_count = 0
             return None
         out.append(ChatMessage("assistant", f"Unknown tool {step.name!r}; skipping.", {"kind": "warn"}))
         return None

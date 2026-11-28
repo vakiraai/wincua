@@ -32,14 +32,26 @@ def mcp_tool_result_text(result: Any) -> str:
     return "\n".join(parts).strip() or "(empty tool result)"
 
 
+def _payload_ok(text: str) -> bool:
+    """wincua MCP tools encode success in JSON ``ok``; MCP transport may still be isError=False."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return True
+    if isinstance(data, dict) and "ok" in data:
+        return bool(data["ok"])
+    return True
+
+
 async def call_mcp_tool(session: ClientSession, name: str, args: dict[str, Any]) -> tuple[bool, str]:
     try:
         result = await session.call_tool(name, args)
     except Exception as exc:
         return False, json.dumps({"ok": False, "error": {"code": "mcp_error", "message": str(exc)}})
+    text = mcp_tool_result_text(result)
     if getattr(result, "isError", False):
-        return False, mcp_tool_result_text(result)
-    return True, mcp_tool_result_text(result)
+        return False, text
+    return _payload_ok(text), text
 
 
 def default_stdio_params(config: str | None, *, backend: str, allow: list[str]) -> StdioServerParameters:

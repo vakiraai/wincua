@@ -65,17 +65,26 @@ class AllowList:
     def allows_calculator(self) -> bool:
         return bool(self._keys & CALCULATOR_ALIASES)
 
+    def _matches_key(self, key: str) -> bool:
+        """True if ``key`` is on the list, including bare↔``.exe`` (``notepad`` ≡ ``notepad.exe``)."""
+        if not key:
+            return False
+        if key in self._keys:
+            return True
+        bare = key.removesuffix(".exe")
+        return f"{bare}.exe" in self._keys or bare in self._keys
+
     def allows_app(self, app: str) -> bool:
         key = exe_key(app)
         if not key:
             return False
         if key in CALCULATOR_ALIASES:
             return self.allows_calculator or UWP_FRAME_HOST in self._keys
-        return key in self._keys
+        return self._matches_key(key)
 
     def allows_window(self, window: Mapping[str, Any]) -> bool:
         process = exe_key(str(window.get("process") or ""))
-        if process in self._keys:
+        if self._matches_key(process):
             return True
         title = str(window.get("title") or "").strip()
         # Store Calculator's top-level window belongs to ApplicationFrameHost.exe.

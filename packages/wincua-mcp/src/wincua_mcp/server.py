@@ -296,8 +296,9 @@ def build_server(
         title: str | None = None,
         timeout_s: float | None = None,
     ) -> dict[str, Any]:
-        """Launch an allow-listed app (e.g. "calc", "notepad.exe") or open `url` in a browser (Edge by default).
+        """Launch an allow-listed app (e.g. "calc", "notepad", "notepad.exe") or open `url` in a browser (Edge by default).
 
+        Bare names match the allow-list with or without `.exe` (notepad ≡ notepad.exe).
         `title` is the window title to wait for. On success the window becomes the current target for observe/act.
         """
         if bool(app) == bool(url):

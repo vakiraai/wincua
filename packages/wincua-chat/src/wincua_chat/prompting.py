@@ -19,7 +19,10 @@ Virtual tools (handled by the chat runner, not MCP):
 
 Rules:
 - Prefer observe → act with element ids (auto:… or name:…); avoid raw x/y clicks.
-- After act errors, read hint/code and retry (observe again if ids may be stale).
+- For launch, prefer the exe name (notepad.exe, msedge.exe) or a known alias (calculator).
+- After act/launch errors, read code/hint once and change approach; do not retry the same failing call more than twice.
+- On allow_list_denied, stop and call chat_reply or task_complete explaining the deny — do not loop.
+- Prefer act type/text into Notepad's Edit after launch+observe; title is often \"Untitled - Notepad\".
 - Use ask_human for ambiguity; do not guess passwords or destructive actions.
 - Call task_complete with a short evidence string when finished."""
 

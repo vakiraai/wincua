@@ -34,6 +34,19 @@ def test_process_match_is_case_insensitive():
     assert allow.allows_app("edge")
 
 
+def test_bare_name_matches_exe_on_list():
+    """Models often pass app='notepad' while the allow-list has notepad.exe."""
+    allow = AllowList(["notepad.exe", "calc.exe"])
+    assert allow.allows_app("notepad")
+    assert allow.allows_app("NOTEPAD")
+    assert allow.allows_app("notepad.exe")
+    assert allow.allows_window({"title": "Untitled - Notepad", "process": "notepad.exe"})
+    # List has bare name → .exe launch still allowed
+    bare = AllowList(["notepad"])
+    assert bare.allows_app("notepad.exe")
+    assert not allow.allows_app("wordpad")
+
+
 WINDOWS = [
     {"title": "Untitled - Notepad", "process": "notepad.exe"},
     {"title": "Calculator", "process": "ApplicationFrameHost.exe", "foreground": True},
