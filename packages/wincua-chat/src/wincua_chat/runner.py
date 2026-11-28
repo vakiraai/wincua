@@ -33,6 +33,25 @@ class ChatRunResult:
 MCP_TOOL_NAMES = frozenset({"list_windows", "launch", "observe", "act", "ask_human"})
 
 
+def _planner_hint(err: str) -> str | None:
+    low = (err or "").lower()
+    if any(s in low for s in ("out-of-memory", "failed to allocate", "oom", "memory")):
+        return (
+            "Ollama ran out of memory loading the model (common with qwen2.5vl:7b on small GPUs/RAM).\n"
+            "Workarounds (default model unchanged unless you choose):\n"
+            "  1) Free RAM/VRAM (close browsers / other Ollama models: ollama stop)\n"
+            "  2) Restart chat with a lighter text model for this session:\n"
+            "       ollama pull qwen2.5:7b\n"
+            "       wincua-chat --model qwen2.5:7b --num-ctx 4096\n"
+            "  3) Or set [providers.ollama] model / num_ctx in your local wincua.toml"
+        )
+    if "not pulled" in low or "404" in low:
+        return "Pull the model first, e.g. ollama pull qwen2.5vl:7b"
+    if "unreachable" in low or "connection" in low:
+        return "Start Ollama (ollama serve / tray app), then retry."
+    return None
+
+
 def _error_fingerprint(name: str | None, args: dict[str, Any] | None, body: str) -> str:
     code = ""
     try:
@@ -78,7 +97,11 @@ class McpChatRunner:
             plan = await self.provider.plan(task=full_task, observation=self._observation, history=self._history)
             if not plan.available:
                 err = plan.error or "model unavailable"
-                out.append(ChatMessage("assistant", f"Planner unavailable: {err}", {"kind": "error"}))
+                hint = _planner_hint(err)
+                msg = f"Planner unavailable: {err}"
+                if hint:
+                    msg = f"{msg}\n\n{hint}"
+                out.append(ChatMessage("assistant", msg, {"kind": "error"}))
                 return ChatRunResult(ok=False, messages=out, error=err, steps=steps)
             if plan.text and not plan.steps:
                 out.append(ChatMessage("assistant", plan.text.strip()))

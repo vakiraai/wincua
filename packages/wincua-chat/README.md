@@ -65,6 +65,14 @@ wincua-chat --no-browser
 | Desktop tools | `wincua-mcp` | Same `wincua-mcp` child |
 | HITL | wincua HITL page | Same page (linked from chat sidebar) |
 
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `Planner unavailable` … `out-of-memory` / `failed to allocate buffer` | Host RAM/VRAM too small for `qwen2.5vl:7b`. Free memory (`ollama stop`), or run a lighter **session** model without changing repo defaults: `ollama pull qwen2.5:7b` then `wincua-chat --model qwen2.5:7b --num-ctx 4096` |
+| `allow_list_denied` for `notepad` | Pull latest chat/mcp packages — bare names match `.exe` on the allow-list |
+| HITL never opens | Check the sidebar link; approve/deny there for risky acts |
+
 ## Security
 
 Loopback-only bind, per-session token (`X-Wincua-Token` / `?token=`). Do not expose these ports beyond localhost.

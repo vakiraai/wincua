@@ -26,6 +26,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backend", choices=["windows", "mock", "null"], default="windows")
     p.add_argument("--allow", action="append", default=[], metavar="EXE")
     p.add_argument("--provider", default="ollama", help="Provider name from wincua.toml (default: ollama)")
+    p.add_argument(
+        "--model",
+        default=None,
+        help="Override Ollama model for this session only (does not change wincua.toml defaults)",
+    )
+    p.add_argument(
+        "--num-ctx",
+        type=int,
+        default=None,
+        help="Override Ollama num_ctx for this session (default: config or 4096)",
+    )
     p.add_argument("--version", action="version", version=f"wincua-chat {__version__}")
     return p
 
@@ -47,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
         backend=args.backend,
         allow=args.allow,
         provider_name=args.provider,
+        model=args.model,
+        num_ctx=args.num_ctx,
     )
 
     def _stop(*_sig: object) -> None:

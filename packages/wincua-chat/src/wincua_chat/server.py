@@ -57,6 +57,8 @@ class ChatServer:
     backend: str = "windows"
     allow: list[str] = field(default_factory=list)
     provider_name: str = "ollama"
+    model: str | None = None  # override [providers.ollama].model for this session only
+    num_ctx: int | None = None
 
     def __post_init__(self) -> None:
         if not is_loopback_host(self.host):
@@ -113,13 +115,18 @@ class ChatServer:
                 self._mcp_tool_names = [t.name for t in tools]
                 self._mcp_session = session
                 base = _resolve_ollama_provider(cfg, self.provider_name)
+                # Prefer config / CLI; default 4096 for chat (UIA text only) to reduce OOM risk.
+                # Do not hard-require 8192 — that inflated VRAM/RAM for qwen2.5vl on small hosts.
+                cfg_ctx = getattr(base, "num_ctx", None)
+                num_ctx = self.num_ctx if self.num_ctx is not None else (cfg_ctx if cfg_ctx else 4096)
+                model = self.model or getattr(base, "model", None)
                 chat_prov = McpChatProvider(
-                    model=getattr(base, "model", None),
+                    model=model,
                     base_url=getattr(base, "base_url", None),
                     tool_specs=specs,
                     system_prompt=MCP_CHAT_SYSTEM,
                     send_screenshot=False,
-                    num_ctx=8192,
+                    num_ctx=num_ctx,
                     temperature=0.0,
                 )
                 self._provider_label = chat_prov.describe()
