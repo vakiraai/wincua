@@ -227,6 +227,7 @@ PyPI check (Nov 2026): `pywin32==312` ships `pywin32-312-cp315-cp315-win_amd64.w
 | `wincua-providers` | `wincua_providers` | Ollama, llama.cpp, OpenAI-compat, OpenAI, Anthropic, Null, Scripted (stdlib HTTP, no extra deps) |
 | `wincua-hitl` | `wincua_hitl` | Local HITL UI (`ui` / `cli` / `off`) + `ask_human` / `confirm_action` |
 | `wincua-mcp` | `wincua_mcp` | MCP server (`wincua-mcp`) |
+| `wincua-chat` | `wincua_chat` | Local chat UI driving MCP without Cursor (`wincua-chat`) |
 | `wincua-excel` | — | Post-MVP pack (stub) |
 | `wincua-slicer` | — | Phase 2 pack (stub) |
 
