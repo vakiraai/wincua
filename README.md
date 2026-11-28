@@ -34,7 +34,7 @@ cd C:\src\wincua
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -U pip
-python -m pip install -e "packages/wincua-driver[windows]" -e packages/wincua-providers -e packages/wincua-hitl -e packages/wincua -e packages/wincua-mcp
+python -m pip install -e "packages/wincua-driver[windows]" -e packages/wincua-providers -e packages/wincua-hitl -e packages/wincua -e packages/wincua-mcp -e packages/wincua-chat
 ```
 
 Install the packages one by one as above. The repo root is a uv workspace
@@ -243,6 +243,7 @@ python -m pip install -e packages/wincua-driver
 python -m pip install -e packages/wincua-providers
 python -m pip install -e packages/wincua-hitl
 python -m pip install -e packages/wincua-mcp
+python -m pip install -e packages/wincua-chat
 python -m pip install -e packages/wincua
 python -m pip install pytest
 python -m pytest
@@ -258,7 +259,7 @@ py -3.15 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
 python -m pip install -U pip
-python -m pip install -e "packages/wincua-driver[windows]" -e packages/wincua-providers -e packages/wincua-hitl -e packages/wincua -e packages/wincua-mcp
+python -m pip install -e "packages/wincua-driver[windows]" -e packages/wincua-providers -e packages/wincua-hitl -e packages/wincua -e packages/wincua-mcp -e packages/wincua-chat
 
 # If upgrading an older env that already had pywinauto:
 python -m pip install -U "comtypes>=1.5.0" "pywin32>=312" "pywinauto>=0.6.9"
@@ -449,6 +450,20 @@ Cursor / Claude Desktop snippets are in [packages/wincua-mcp/README.md](./packag
 
 Run the MCP server on the **same interactive Windows logon session** as the
 desktop being driven.
+
+## Chat UI (no Cursor agent)
+
+Local web chat that plans with Ollama and calls the same `wincua-mcp` tools —
+install the path packages above (includes `packages/wincua-chat`), then:
+
+```powershell
+wincua-chat
+```
+
+Opens `http://127.0.0.1:8770/?token=…` (and HITL on `:8765`). Details:
+[packages/wincua-chat/README.md](./packages/wincua-chat/README.md).
+Do **not** use `pip install wincua[chat]` yet — packs are not on PyPI; use
+`-e packages/wincua-chat` from a clone.
 
 ## License
 

@@ -11,11 +11,27 @@ Local **chat UI** that drives **`wincua-mcp`** with your configured **Ollama** m
 
 ## Install
 
+`wincua-chat` is **not on PyPI** yet. Install from a clone of this repo (this
+branch / once merged, `main`). Do **not** use `pip install wincua[chat]` alone —
+that looks for a published wheel and fails with “No matching distribution”.
+
+From the repo root, with your venv active:
+
 ```powershell
-pip install -e "packages/wincua-mcp"
-pip install -e "packages/wincua-chat"
-# or:
-pip install -e "packages/wincua[windows,mcp,chat]"
+# same interpreter as the demos (use python -m pip)
+python -m pip install -e "packages/wincua-driver[windows]" `
+  -e packages/wincua-providers `
+  -e packages/wincua-hitl `
+  -e packages/wincua-mcp `
+  -e packages/wincua-chat `
+  -e packages/wincua
+```
+
+If you are still on `main` and this package is missing, check out the chat PR branch first:
+
+```powershell
+git fetch origin cursor/mcp-chat-ui-17f8
+git checkout cursor/mcp-chat-ui-17f8
 ```
 
 ## Run

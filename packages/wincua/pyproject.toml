@@ -25,6 +25,9 @@ windows = [
 ]
 local = ["wincua-providers", "wincua[windows]"]
 cloud = ["wincua-providers"]
+# Sibling packs are not on PyPI yet — install them with
+# ``pip install -e packages/<name>`` from a clone. Extras name the packages for
+# uv/workspace installs; bare ``pip install wincua[chat]`` will fail until publish.
 mcp = ["wincua-mcp"]
 excel = ["wincua-excel"]
 slicer = ["wincua-slicer"]
