@@ -72,7 +72,7 @@ class McpChatRunner:
         *,
         provider: McpChatProvider,
         mcp: ClientSession,
-        max_steps: int = 24,
+        max_steps: int = 36,
         max_same_failure: int = 3,
     ) -> None:
         self.provider = provider
@@ -88,8 +88,19 @@ class McpChatRunner:
     def history(self) -> list[dict[str, Any]]:
         return list(self._history)
 
-    async def run_user_message(self, text: str, *, task: str | None = None) -> ChatRunResult:
+    async def run_user_message(
+        self,
+        text: str,
+        *,
+        task: str | None = None,
+        message_sink: list[dict[str, Any]] | None = None,
+    ) -> ChatRunResult:
+        def _emit(m: ChatMessage) -> None:
+            if message_sink is not None:
+                message_sink.append({"role": m.role, "content": m.content, "meta": m.meta})
+
         out: list[ChatMessage] = [ChatMessage("user", text)]
+        _emit(out[-1])
         full_task = task or text
         steps = 0
         for _ in range(self.max_steps):
@@ -102,36 +113,54 @@ class McpChatRunner:
                 if hint:
                     msg = f"{msg}\n\n{hint}"
                 out.append(ChatMessage("assistant", msg, {"kind": "error"}))
+                _emit(out[-1])
                 return ChatRunResult(ok=False, messages=out, error=err, steps=steps)
             if plan.text and not plan.steps:
                 out.append(ChatMessage("assistant", plan.text.strip()))
+                _emit(out[-1])
                 self._history.append({"kind": "model_text", "turn": steps, "text": plan.text})
                 return ChatRunResult(ok=True, messages=out, steps=steps)
             if not plan.steps:
                 out.append(ChatMessage("assistant", "No tool calls; stopped.", {"kind": "error"}))
+                _emit(out[-1])
                 return ChatRunResult(ok=False, messages=out, error=plan.error or "empty plan", steps=steps)
 
             for step in plan.steps:
-                done = await self._handle_step(step, out, turn=steps)
+                done = await self._handle_step(step, out, turn=steps, emit=_emit)
                 if done is not None:
                     return ChatRunResult(ok=done, messages=out, task_message=step.message, steps=steps)
             if plan.text:
                 self._history.append({"kind": "model_text", "turn": steps, "text": plan.text})
         out.append(ChatMessage("assistant", f"Stopped after {self.max_steps} tool rounds.", {"kind": "limit"}))
+        _emit(out[-1])
         return ChatRunResult(ok=False, messages=out, error="max_steps", steps=steps)
 
-    async def _handle_step(self, step: PlanStep, out: list[ChatMessage], *, turn: int) -> bool | None:
+    async def _handle_step(
+        self,
+        step: PlanStep,
+        out: list[ChatMessage],
+        *,
+        turn: int,
+        emit: Any = None,
+    ) -> bool | None:
+        def _e(m: ChatMessage) -> None:
+            if emit:
+                emit(m)
+
         if step.kind == "done" or step.name == "task_complete":
             msg = step.message or (step.args or {}).get("message") or "done"
             out.append(ChatMessage("assistant", msg, {"kind": "done"}))
+            _e(out[-1])
             return True
         if step.kind == "abort":
             msg = step.message or step.args.get("reason") or "aborted"
             out.append(ChatMessage("assistant", msg, {"kind": "abort"}))
+            _e(out[-1])
             return False
         if step.name == "chat_reply":
             msg = (step.args or {}).get("message") or ""
             out.append(ChatMessage("assistant", msg))
+            _e(out[-1])
             self._history.append({"kind": "model_text", "turn": turn, "text": msg})
             return None
         if step.name in MCP_TOOL_NAMES:
@@ -150,6 +179,7 @@ class McpChatRunner:
                     {"tool": step.name, "ok": ok, "args": args},
                 )
             )
+            _e(out[-1])
             self._history.append(
                 {
                     "kind": "tool",
@@ -174,10 +204,12 @@ class McpChatRunner:
                         f"({step.name}). Last result:\n{body[:1500]}"
                     )
                     out.append(ChatMessage("assistant", msg, {"kind": "error"}))
+                    _e(out[-1])
                     return False
             else:
                 self._fail_fp = None
                 self._fail_count = 0
             return None
         out.append(ChatMessage("assistant", f"Unknown tool {step.name!r}; skipping.", {"kind": "warn"}))
+        _e(out[-1])
         return None

@@ -8,7 +8,8 @@ wincua MCP tools (the same surface Cursor uses), not Cursor itself.
 
 Available MCP tools:
 - list_windows — see open windows and allow-list status
-- launch — start calc / Edge / etc., or open a URL (allow-listed only)
+- launch — start calc / Edge / Chrome, or open a URL:
+  launch(url=\"https://…\", browser=\"msedge\"|\"chrome\", title=expected window title substring)
 - observe — UIA element tree; set include_screenshot=true when you are stuck
 - act — one of action=click | type | invoke | key (prefer invoke with element ids from observe)
 - ask_human — blocking question on the wincua HITL page (approve/deny risky steps too)
@@ -24,6 +25,7 @@ Rules:
 - On allow_list_denied, stop and call chat_reply or task_complete explaining the deny — do not loop.
 - Prefer act type/text into Notepad's Edit after launch+observe; title is often \"Untitled - Notepad\".
 - Use ask_human for ambiguity; do not guess passwords or destructive actions.
+- For flight or travel sites: launch URL first, observe (screenshot if forms are unclear), type into search fields, act invoke on search buttons; ask_human if a captcha or login wall appears.
 - Call task_complete with a short evidence string when finished."""
 
 CHAT_VIRTUAL_TOOLS: list[dict] = [

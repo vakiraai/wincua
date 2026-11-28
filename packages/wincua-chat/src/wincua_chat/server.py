@@ -20,6 +20,7 @@ from wincua_hitl.ask_human import set_default_ui
 from wincua_hitl.local_ui import LocalUI
 from wincua_hitl.settings import is_loopback_host
 
+from wincua_chat.jobs import JobStore, effective_driver_allow
 from wincua_chat.mcp_session import default_stdio_params
 from wincua_chat.mcp_tools import mcp_list_to_specs
 from wincua_chat.prompting import MCP_CHAT_SYSTEM
@@ -59,6 +60,9 @@ class ChatServer:
     provider_name: str = "ollama"
     model: str | None = None  # override [providers.ollama].model for this session only
     num_ctx: int | None = None
+    max_steps: int = 36
+    chat_timeout_s: float = 1800.0
+    provider_timeout_s: float | None = None
 
     def __post_init__(self) -> None:
         if not is_loopback_host(self.host):
@@ -78,6 +82,8 @@ class ChatServer:
         self._stdio_cm = None
         self._session_cm = None
         self._mcp_session: ClientSession | None = None
+        self._jobs = JobStore()
+        self._allow_list: list[str] = []
 
     @property
     def session_url(self) -> str:
@@ -97,7 +103,8 @@ class ChatServer:
         from wincua.config import load_config
 
         cfg = load_config(self.config)
-        allow = list(self.allow) or list(cfg.driver.allow) or ["calc.exe", "msedge.exe", "CalculatorApp.exe"]
+        allow = effective_driver_allow(cfg, list(self.allow))
+        self._allow_list = allow
         ui = LocalUI(open_browser=False, port=8765, title="wincua")
         await ui.start()
         set_default_ui(ui)
@@ -120,6 +127,9 @@ class ChatServer:
                 cfg_ctx = getattr(base, "num_ctx", None)
                 num_ctx = self.num_ctx if self.num_ctx is not None else (cfg_ctx if cfg_ctx else 4096)
                 model = self.model or getattr(base, "model", None)
+                timeout_s = self.provider_timeout_s if self.provider_timeout_s is not None else getattr(
+                    base, "timeout_s", 180.0
+                )
                 chat_prov = McpChatProvider(
                     model=model,
                     base_url=getattr(base, "base_url", None),
@@ -128,9 +138,12 @@ class ChatServer:
                     send_screenshot=False,
                     num_ctx=num_ctx,
                     temperature=0.0,
+                    timeout_s=float(timeout_s),
                 )
                 self._provider_label = chat_prov.describe()
-                self._runner = McpChatRunner(provider=chat_prov, mcp=session)
+                self._runner = McpChatRunner(
+                    provider=chat_prov, mcp=session, max_steps=self.max_steps
+                )
                 self._ready.set()
                 await self._shutdown.wait()
 
@@ -175,12 +188,43 @@ class ChatServer:
             "mcp_tools": self._mcp_tool_names,
             "hitl_url": self._hitl_url,
             "backend": self.backend,
+            "allow": self._allow_list,
             "messages": self._messages,
         }
 
-    def run_coro(self, coro: Any, timeout: float = 600.0) -> Any:
+    def start_chat_job(self, message: str) -> str:
+        job = self._jobs.create(message)
+
+        async def _work() -> None:
+            assert self._runner is not None
+            try:
+                async with self._chat_lock:
+                    result = await self._runner.run_user_message(
+                        message, message_sink=job.messages
+                    )
+                for row in job.messages:
+                    if row not in self._messages:
+                        self._messages.append(row)
+                self._jobs.finish(
+                    job.id,
+                    ok=result.ok,
+                    error=result.error,
+                    steps=result.steps,
+                )
+            except Exception as exc:
+                self._jobs.append_message(
+                    job.id,
+                    {"role": "assistant", "content": str(exc), "meta": {"kind": "error"}},
+                )
+                self._jobs.finish(job.id, ok=False, error=str(exc), steps=0)
+
+        asyncio.run_coroutine_threadsafe(_work(), self._loop)
+        return job.id
+
+    def run_coro(self, coro: Any, timeout: float | None = None) -> Any:
+        lim = timeout if timeout is not None else self.chat_timeout_s
         fut = asyncio.run_coroutine_threadsafe(coro, self._loop)
-        return fut.result(timeout=timeout)
+        return fut.result(timeout=lim)
 
 
 def _make_handler(server: ChatServer):
@@ -211,6 +255,16 @@ def _make_handler(server: ChatServer):
             self.end_headers()
             self.wfile.write(data)
 
+        def do_OPTIONS(self) -> None:
+            if not self._host_ok():
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Wincua-Token")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.end_headers()
+
         def do_GET(self) -> None:
             if not self._host_ok():
                 self.send_error(HTTPStatus.FORBIDDEN)
@@ -230,6 +284,32 @@ def _make_handler(server: ChatServer):
                     self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "token required"})
                     return
                 self._send_json(HTTPStatus.OK, server.state_dict())
+                return
+            if path.startswith("/api/jobs/"):
+                if not server._check_token(self):
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "token required"})
+                    return
+                job_id = path.split("/api/jobs/", 1)[1].strip("/")
+                job = server._jobs.get(job_id)
+                if job is None:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "job not found"})
+                    return
+                from urllib.parse import parse_qs
+
+                qs = parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+                since = int((qs.get("since") or ["0"])[0])
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "job_id": job.id,
+                        "status": job.status,
+                        "ok": job.ok,
+                        "error": job.error,
+                        "steps": job.steps,
+                        "messages": job.messages[since:],
+                        "total": len(job.messages),
+                    },
+                )
                 return
             self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -257,25 +337,7 @@ def _make_handler(server: ChatServer):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "message required"})
                 return
 
-            async def _work():
-                assert server._runner is not None
-                async with server._chat_lock:
-                    result = await server._runner.run_user_message(message)
-                new_msgs = [{"role": m.role, "content": m.content, "meta": m.meta} for m in result.messages]
-                for m in new_msgs:
-                    server._messages.append(m)
-                return {
-                    "ok": result.ok,
-                    "new_messages": new_msgs,
-                    "error": result.error,
-                    "steps": result.steps,
-                }
-
-            try:
-                out = server.run_coro(_work())
-            except Exception as exc:
-                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
-                return
-            self._send_json(HTTPStatus.OK, out)
+            job_id = server.start_chat_job(message)
+            self._send_json(HTTPStatus.ACCEPTED, {"job_id": job_id, "status": "running"})
 
     return Handler

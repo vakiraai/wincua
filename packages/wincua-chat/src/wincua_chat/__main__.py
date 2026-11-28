@@ -37,6 +37,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Override Ollama num_ctx for this session (default: config or 4096)",
     )
+    p.add_argument("--max-steps", type=int, default=36, help="Max planner rounds per chat message")
+    p.add_argument(
+        "--provider-timeout",
+        type=float,
+        default=None,
+        help="Ollama HTTP timeout seconds (default: wincua.toml or 180)",
+    )
+    p.add_argument(
+        "--chat-timeout",
+        type=float,
+        default=1800.0,
+        help="Max seconds for one background chat job (default 30 min)",
+    )
     p.add_argument("--version", action="version", version=f"wincua-chat {__version__}")
     return p
 
@@ -60,6 +73,9 @@ def main(argv: list[str] | None = None) -> int:
         provider_name=args.provider,
         model=args.model,
         num_ctx=args.num_ctx,
+        max_steps=args.max_steps,
+        provider_timeout_s=args.provider_timeout,
+        chat_timeout_s=args.chat_timeout,
     )
 
     def _stop(*_sig: object) -> None:
