@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>wincua · chat</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">◧</span> wincua <span class="muted">mcp chat</span></div>
+    <div class="status" id="status-pill">connecting…</div>
+  </header>
+  <main class="layout">
+    <section class="sidebar">
+      <h2>Session</h2>
+      <p class="muted small">Same MCP tools as Cursor — run locally without the Cursor agent.</p>
+      <dl class="kv" id="session-meta"></dl>
+      <p class="small"><a id="hitl-link" href="#" target="_blank" rel="noopener">HITL UI</a> opens for ask_human and risky confirms.</p>
+    </section>
+    <section class="chat">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <form id="compose" class="compose">
+        <textarea id="input" rows="3" placeholder="e.g. Open Calculator and compute 17 + 25"></textarea>
+        <div class="compose-actions">
+          <button type="submit" id="send">Send</button>
+          <span id="busy" class="busy" hidden>Working… <span id="busy-detail"></span></span>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

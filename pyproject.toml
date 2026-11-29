@@ -36,6 +36,7 @@ wincua-hitl = { workspace = true }
 wincua-mcp = { workspace = true }
 wincua-excel = { workspace = true }
 wincua-slicer = { workspace = true }
+wincua-chat = { workspace = true }
 
 [tool.pytest.ini_options]
 addopts = "-p no:cacheprovider"
@@ -48,4 +49,5 @@ pythonpath = [
   "packages/wincua-mcp/src",
   "packages/wincua-excel/src",
   "packages/wincua-slicer/src",
+  "packages/wincua-chat/src",
 ]

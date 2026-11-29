@@ -6,6 +6,7 @@ import re
 from pathlib import PureWindowsPath
 from typing import Any, Iterable, Mapping, Sequence
 
+from wincua_driver.backend.windows import match_window_title, normalize_title_text, page_title_segment
 from wincua_driver.types import Action, Click, Invoke, Key, Semantic, Type
 
 CALCULATOR_ALIASES = frozenset(
@@ -65,17 +66,26 @@ class AllowList:
     def allows_calculator(self) -> bool:
         return bool(self._keys & CALCULATOR_ALIASES)
 
+    def _matches_key(self, key: str) -> bool:
+        """True if ``key`` is on the list, including bare↔``.exe`` (``notepad`` ≡ ``notepad.exe``)."""
+        if not key:
+            return False
+        if key in self._keys:
+            return True
+        bare = key.removesuffix(".exe")
+        return f"{bare}.exe" in self._keys or bare in self._keys
+
     def allows_app(self, app: str) -> bool:
         key = exe_key(app)
         if not key:
             return False
         if key in CALCULATOR_ALIASES:
             return self.allows_calculator or UWP_FRAME_HOST in self._keys
-        return key in self._keys
+        return self._matches_key(key)
 
     def allows_window(self, window: Mapping[str, Any]) -> bool:
         process = exe_key(str(window.get("process") or ""))
-        if process in self._keys:
+        if self._matches_key(process):
             return True
         title = str(window.get("title") or "").strip()
         # Store Calculator's top-level window belongs to ApplicationFrameHost.exe.
@@ -86,9 +96,25 @@ def is_calculator_target(target: str) -> bool:
     return (target or "").strip().lower() in CALCULATOR_ALIASES
 
 
+def _window_pick_score(title: str, target: str) -> int:
+    """Higher = better match; deprioritize wincua chat tabs when automating other apps."""
+    t = normalize_title_text(title).lower()
+    want = normalize_title_text(target).lower()
+    if not want:
+        return -1
+    score = 10
+    if want in t or want in page_title_segment(title).lower():
+        score += 40
+    if "wincua" in t and "chat" in t:
+        score -= 60
+    if any(x in t for x in ("visual studio", "vs code", "cursor")):
+        score -= 20
+    return score
+
+
 def resolve_window(windows: Sequence[Mapping[str, Any]], target: str) -> Mapping[str, Any] | None:
     """Pick the window the driver would act on for ``target`` (title substring, like the driver)."""
-    t = (target or "").strip()
+    t = normalize_title_text((target or "").strip())
     if t.lower() in ("", "foreground", "desktop"):
         for w in windows:
             if w.get("foreground"):
@@ -96,16 +122,20 @@ def resolve_window(windows: Sequence[Mapping[str, Any]], target: str) -> Mapping
         return windows[0] if windows else None
     if is_calculator_target(t):
         for w in windows:
-            if str(w.get("title") or "").strip() == "Calculator":
+            if normalize_title_text(str(w.get("title") or "")) == "Calculator":
                 return w
         return None
+
+    candidates: list[tuple[int, Mapping[str, Any]]] = []
+    short = page_title_segment(t)
     for w in windows:
-        if str(w.get("title") or "").strip() == t:
-            return w
-    for w in windows:
-        if t.lower() in str(w.get("title") or "").lower():
-            return w
-    return None
+        title = str(w.get("title") or "")
+        if match_window_title(title, t) or (short and match_window_title(title, short)):
+            candidates.append((_window_pick_score(title, short or t), w))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    return candidates[0][1]
 
 
 def _normalise_keys(keys: str) -> str:

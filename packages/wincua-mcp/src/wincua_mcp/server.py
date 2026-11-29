@@ -38,6 +38,8 @@ Risky actions (submits, destructive keys, coordinate clicks) may block for human
 Before acting, wincua checks the target window and fails instead of typing or clicking into another window:
 window_minimized, window_hidden, window_cloaked, window_not_foreground, target_offscreen, target_obscured.
 Each error carries a `hint`; usually retry act (it refocuses the target), and ask_human if it persists.
+After launch(url=...), use the short `target` / `page` from the result (e.g. Skyscanner), not the full browser window title.
+On window_not_found, call list_windows and retry with a short title substring.
 Use ask_human when the task is ambiguous or needs information only the user has.
 """
 
@@ -208,12 +210,26 @@ class WincuaMcpRuntime:
         if window is None and self.current_handle and target == self.current_target:
             window = next((w for w in windows if w.get("handle") == self.current_handle), None)
         if window is None:
-            allowed_titles = [w.get("title") for w in windows if self.allow.allows_window(w)]
+            from wincua_driver.backend.windows import normalize_title_text, page_title_segment
+
+            allowed = [
+                {
+                    "title": w.get("title"),
+                    "process": w.get("process"),
+                }
+                for w in windows
+                if self.allow.allows_window(w)
+            ]
+            hint = (
+                "Use list_windows, then observe/act with a **short** title substring "
+                f"(e.g. {page_title_segment(target)!r}), not the full browser suffix."
+            )
             return None, _error(
                 "window_not_found",
-                f"No window matches target={target!r}. Use list_windows, or launch the app first.",
+                f"No window matches target={normalize_title_text(target)!r}. {hint}",
                 target=target,
-                allowed_windows=allowed_titles,
+                allowed_windows=[a.get("title") for a in allowed],
+                allowed_windows_detail=allowed,
             )
         if not self.allow.allows_window(window):
             return None, _error(
@@ -296,8 +312,9 @@ def build_server(
         title: str | None = None,
         timeout_s: float | None = None,
     ) -> dict[str, Any]:
-        """Launch an allow-listed app (e.g. "calc", "notepad.exe") or open `url` in a browser (Edge by default).
+        """Launch an allow-listed app (e.g. "calc", "notepad", "notepad.exe") or open `url` in a browser (Edge by default).
 
+        Bare names match the allow-list with or without `.exe` (notepad ≡ notepad.exe).
         `title` is the window title to wait for. On success the window becomes the current target for observe/act.
         """
         if bool(app) == bool(url):
@@ -335,9 +352,19 @@ def build_server(
         result = await backend.act(action)
         out = _result_dict(result)
         if result.ok:
+            from wincua_driver.backend.windows import page_title_segment
+
             info = result.info or {}
-            # Prefer the caller's title: it is a stable substring, the full window title is not.
-            target = title or info.get("title")
+            # Prefer short page segment for browsers (Skyscanner, not full Edge suffix).
+            if url:
+                target = (
+                    title
+                    or info.get("bound_target")
+                    or info.get("page")
+                    or (page_title_segment(str(info.get("title") or "")) or None)
+                )
+            else:
+                target = title or info.get("title")
             if not target and app and is_calculator_target(app):
                 target = "Calculator"
             runtime.current_target = target or exe_key(exe)
@@ -345,6 +372,12 @@ def build_server(
             runtime.current_handle = None
             runtime.elements.clear()
             out["target"] = runtime.current_target
+            if info.get("page"):
+                out["page"] = info["page"]
+            out["observe_hint"] = (
+                f"observe/act with target={runtime.current_target!r} "
+                "(short page title; full Edge/Chrome suffix not required)"
+            )
         return out
 
     @mcp.tool(

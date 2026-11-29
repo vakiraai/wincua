@@ -34,6 +34,19 @@ def test_process_match_is_case_insensitive():
     assert allow.allows_app("edge")
 
 
+def test_bare_name_matches_exe_on_list():
+    """Models often pass app='notepad' while the allow-list has notepad.exe."""
+    allow = AllowList(["notepad.exe", "calc.exe"])
+    assert allow.allows_app("notepad")
+    assert allow.allows_app("NOTEPAD")
+    assert allow.allows_app("notepad.exe")
+    assert allow.allows_window({"title": "Untitled - Notepad", "process": "notepad.exe"})
+    # List has bare name → .exe launch still allowed
+    bare = AllowList(["notepad"])
+    assert bare.allows_app("notepad.exe")
+    assert not allow.allows_app("wordpad")
+
+
 WINDOWS = [
     {"title": "Untitled - Notepad", "process": "notepad.exe"},
     {"title": "Calculator", "process": "ApplicationFrameHost.exe", "foreground": True},
@@ -47,6 +60,26 @@ def test_resolve_window():
     assert resolve_window(WINDOWS, "edge")["process"] == "msedge.exe"
     assert resolve_window(WINDOWS, "nothing") is None
     assert resolve_window([], "foreground") is None
+
+
+def test_resolve_window_strips_edge_zwsp_and_prefers_short_target():
+    windows = [
+        {"title": "wincua · chat - Google Chrome", "process": "chrome.exe"},
+        {
+            "title": (
+                "Flight Ticket Booking: Cheap Flights & Air Tickets | Skyscanner "
+                "- Profile 1 - Microsoft\u200b Edge"
+            ),
+            "process": "msedge.exe",
+        },
+    ]
+    full = (
+        "Flight Ticket Booking: Cheap Flights & Air Tickets | Skyscanner "
+        "- Profile 1 - Microsoft\u200b Edge"
+    )
+    assert resolve_window(windows, "Skyscanner")["process"] == "msedge.exe"
+    assert resolve_window(windows, full)["process"] == "msedge.exe"
+    assert resolve_window(windows, "Skyscanner")["title"].startswith("Flight")
 
 
 @pytest.mark.parametrize(
