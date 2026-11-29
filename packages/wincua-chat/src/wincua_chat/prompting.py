@@ -9,7 +9,9 @@ wincua MCP tools (the same surface Cursor uses), not Cursor itself.
 Available MCP tools:
 - list_windows — see open windows and allow-list status
 - launch — start calc / Edge / Chrome, or open a URL:
-  launch(url=\"https://…\", browser=\"msedge\"|\"chrome\", title=expected window title substring)
+  launch(url=\"https://skyscanner.com/\", browser=\"msedge\"|\"chrome\", title=\"Skyscanner\" optional)
+- After launch(url), use only the short ``target`` / ``page`` from the tool JSON — never the full \"… Microsoft Edge\" title in observe/act.
+- Call list_windows before act if unsure; automate the Skyscanner tab, not the wincua chat Chrome tab.
 - observe — UIA element tree; set include_screenshot=true when you are stuck
 - act — one of action=click | type | invoke | key (prefer invoke with element ids from observe)
 - ask_human — blocking question on the wincua HITL page (approve/deny risky steps too)

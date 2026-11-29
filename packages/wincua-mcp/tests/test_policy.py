@@ -62,6 +62,26 @@ def test_resolve_window():
     assert resolve_window([], "foreground") is None
 
 
+def test_resolve_window_strips_edge_zwsp_and_prefers_short_target():
+    windows = [
+        {"title": "wincua · chat - Google Chrome", "process": "chrome.exe"},
+        {
+            "title": (
+                "Flight Ticket Booking: Cheap Flights & Air Tickets | Skyscanner "
+                "- Profile 1 - Microsoft\u200b Edge"
+            ),
+            "process": "msedge.exe",
+        },
+    ]
+    full = (
+        "Flight Ticket Booking: Cheap Flights & Air Tickets | Skyscanner "
+        "- Profile 1 - Microsoft\u200b Edge"
+    )
+    assert resolve_window(windows, "Skyscanner")["process"] == "msedge.exe"
+    assert resolve_window(windows, full)["process"] == "msedge.exe"
+    assert resolve_window(windows, "Skyscanner")["title"].startswith("Flight")
+
+
 @pytest.mark.parametrize(
     "action,name",
     [

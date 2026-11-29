@@ -171,6 +171,19 @@ class McpChatRunner:
                 if app and not app.lower().endswith((".exe", ".bat", ".cmd")) and ":" not in app:
                     if app.lower() not in {"calculator", "calc", "edge", "chrome", "msedge"}:
                         args["app"] = f"{app}.exe"
+            if step.name == "launch" and args.get("url") and not args.get("title"):
+                from urllib.parse import urlparse
+
+                raw = str(args["url"])
+                try:
+                    host = (urlparse(raw if "://" in raw else f"https://{raw}").hostname or "").lower()
+                    host = host.removeprefix("www.")
+                    if host:
+                        label = host.split(".")[0]
+                        if label:
+                            args["title"] = label.capitalize()
+                except Exception:
+                    pass
             ok, body = await call_mcp_tool(self.mcp, step.name, args)
             out.append(
                 ChatMessage(
@@ -191,7 +204,42 @@ class McpChatRunner:
             )
             if step.name == "observe":
                 self._observation = observation_from_mcp_text(body)
+            if ok and step.name == "launch":
+                try:
+                    data = json.loads(body)
+                    if isinstance(data, dict) and data.get("ok"):
+                        short = data.get("page") or data.get("target")
+                        info = data.get("info") if isinstance(data.get("info"), dict) else {}
+                        short = short or info.get("page") or info.get("bound_target")
+                        if short:
+                            self._observation = McpObservation(
+                                app={
+                                    "target": short,
+                                    "hint": (
+                                        f"Browser bound — observe/act with target={short!r} only "
+                                        "(not the full Microsoft Edge title)."
+                                    ),
+                                }
+                            )
+                except json.JSONDecodeError:
+                    pass
             if not ok:
+                try:
+                    data = json.loads(body)
+                    err = data.get("error") if isinstance(data, dict) else None
+                    if isinstance(err, dict) and err.get("code") == "window_not_found":
+                        det = err.get("details") if isinstance(err.get("details"), dict) else {}
+                        allowed = det.get("allowed_windows") or err.get("allowed_windows") or []
+                        self._observation = McpObservation(
+                            app={
+                                "hint": (
+                                    "window_not_found — run list_windows, then use a SHORT target "
+                                    f"like 'Skyscanner'. Currently allowed: {allowed}"
+                                ),
+                            }
+                        )
+                except json.JSONDecodeError:
+                    pass
                 fp = _error_fingerprint(step.name, args, body)
                 if fp == self._fail_fp:
                     self._fail_count += 1

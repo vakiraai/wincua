@@ -78,6 +78,7 @@ an old tab after restarting wincua-chat.
 | Assistant: `Failed to fetch` | Stale tab / server restarted — open the **new** `wincua chat UI:` URL from the terminal. Update wincua-chat (poll-based jobs). Live sites need `--provider-timeout 240` and patience on the HITL tab |
 | `Planner unavailable` … `out-of-memory` / `failed to allocate buffer` | Host RAM/VRAM too small for `qwen2.5vl:7b`. Free memory (`ollama stop`), or run a lighter **session** model without changing repo defaults: `ollama pull qwen2.5:7b` then `wincua-chat --model qwen2.5:7b --num-ctx 4096` |
 | `allow_list_denied` for `notepad` or `chrome` | Add `chrome.exe` / `msedge.exe` to `[driver].allow`; pull latest mcp (bare names match `.exe`) |
+| `window_not_found` with full Edge title | Use short target **Skyscanner** after `launch(url=…)`; do not copy the full \"Microsoft Edge\" title (U+200B stripped in matcher) |
 | HITL never opens | Check the sidebar link; approve/deny there for risky acts |
 
 ## Security

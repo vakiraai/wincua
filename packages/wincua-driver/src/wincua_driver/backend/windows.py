@@ -2715,10 +2715,24 @@ class WindowsBackend:
                 ),
             )
 
+        from urllib.parse import urlparse
+
+        host_hints: list[str] = []
+        try:
+            parsed = urlparse(url if "://" in url else f"https://{url}")
+            host = (parsed.hostname or "").lower().removeprefix("www.")
+            if host:
+                label = host.split(".")[0]
+                if label:
+                    host_hints = [label, label.capitalize()]
+        except Exception:
+            pass
+
         title_hints = [
             t
             for t in (
                 title,
+                *host_hints,
                 "wincua form demo",
                 "form.html",
                 "form demo",
